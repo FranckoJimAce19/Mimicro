@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlotterDVD — Diagnósticos</title>
+  <meta name="description" content="Panel de diagnóstico para comprobar motores, servos, LCD, botones y EEPROM." />
+  <link rel="stylesheet" href="css/style.css" />
+  <style>
+    /* ─── Estilos específicos del panel de diagnóstico (tema claro) ─── */
+    .diag-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .diag-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: border-color var(--transition), box-shadow var(--transition);
+    }
+
+    .diag-card:hover {
+      border-color: var(--accent);
+      box-shadow: var(--shadow-md);
+    }
+
+    .diag-card-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      color: var(--text-1);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .diag-card-title::before {
+      content: '';
+      width: 3px; height: 14px;
+      background: var(--accent);
+      border-radius: 2px;
+    }
+
+    .diag-control-group { display: flex; flex-direction: column; gap: 8px; }
+
+    .diag-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      justify-content: space-between;
+    }
+
+    .diag-slider-wrap { flex: 1; display: flex; align-items: center; gap: 10px; }
+    .diag-slider-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      color: var(--accent-dark);
+      font-weight: 700;
+      min-width: 38px;
+      text-align: right;
+    }
+
+    /* ─── Simulación LCD (look real verde/negro, intencional) ─── */
+    .virtual-lcd {
+      background: #0d2c0d;
+      border: 4px solid #1a3c1a;
+      border-radius: var(--radius-sm);
+      font-family: 'JetBrains Mono', 'Courier New', monospace;
+      color: #33ff33;
+      padding: 12px;
+      box-shadow: inset 0 0 8px #00000060;
+      font-size: 18px;
+      letter-spacing: 2px;
+      font-weight: bold;
+      text-shadow: 0 0 4px #33ff3388;
+      line-height: 1.3;
+      text-transform: uppercase;
+    }
+    .lcd-line { white-space: pre; overflow: hidden; display: block; height: 24px; }
+
+    /* ─── Indicadores de botones físicos ─── */
+    .btn-indicator-container {
+      display: flex;
+      gap: 14px;
+      justify-content: center;
+      padding: 8px 0;
+    }
+
+    .btn-indicator {
+      flex: 1;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      transition: all var(--transition);
+    }
+
+    .btn-indicator.active {
+      border-color: var(--green);
+      background: var(--green-soft);
+    }
+
+    .btn-led {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--text-3);
+      transition: all var(--transition);
+    }
+
+    .btn-indicator.active .btn-led {
+      background: var(--green);
+      box-shadow: 0 0 8px #10b98166;
+    }
+
+    .btn-label { font-size: 12px; font-weight: 700; color: var(--text-2); }
+    .btn-indicator.active .btn-label { color: var(--text-1); }
+
+    /* ─── Estado de EEPROM ─── */
+    .eeprom-status {
+      padding: 10px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      text-align: center;
+      font-weight: 600;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      transition: all var(--transition);
+    }
+    .eeprom-status.success { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+    .eeprom-status.fail    { border-color: var(--red);   background: var(--red-soft);   color: var(--red); }
+
+    /* ─── Layout steppers ─── */
+    .step-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .step-controls {
+      display: flex; flex-direction: column; gap: 6px;
+      background: var(--bg-elevated);
+      padding: 10px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+    }
+
+    .step-axis-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-2);
+      text-align: center;
+      margin-bottom: 4px;
+    }
+
+    .step-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .step-btns .btn { padding: 6px 8px; font-size: 11px; }
+  </style>
+</head>
+<body>
+
+<div class="app-wrapper">
+
+  <!-- ══════════════════════════════════════════ HEADER ══════════════════════════════════════════ -->
+  <header class="app-header">
+    <div class="app-logo">
+      <span class="logo-icon">🛠</span>
+      <div>
+        <div class="logo-title">Panel de Diagnósticos</div>
+        <div class="logo-sub">Prueba individual de periféricos</div>
+      </div>
+    </div>
+
+    <div class="conn-panel">
+      <a href="index.html" class="nav-btn">🔙 Panel de control</a>
+      <div class="conn-indicator">
+        <span class="dot disconnected" id="conn-dot"></span>
+        <span id="conn-status">Desconectado</span>
+      </div>
+      <button class="btn btn-connect" id="btn-connect">🔌 Conectar</button>
+    </div>
+  </header>
+
+  <!-- ══════════════════════════════════════════ GRID DE DIAGNÓSTICOS ══════════════════════════════════════════ -->
+  <div class="diag-grid">
+
+    <!-- Card: control de motores paso a paso (steppers) para ejes X e Y -->
+    <div class="diag-card">
+      <div class="diag-card-title">🎛 Motores X / Y</div>
+      <p style="font-size:12px;color:var(--text-2)">
+        Los motores se deshabilitan automáticamente tras cada movimiento.
+      </p>
+
+      <div class="step-grid">
+        <div class="step-controls">
+          <div class="step-axis-title">MOTOR X</div>
+          <div class="step-btns">
+            <button class="btn btn-secondary btn-step-x" data-steps="-20" disabled>◀ -20</button>
+            <button class="btn btn-secondary btn-step-x" data-steps="20"  disabled>+20 ▶</button>
+            <button class="btn btn-secondary btn-step-x" data-steps="-200" disabled>◀◀ -200</button>
+            <button class="btn btn-secondary btn-step-x" data-steps="200"  disabled>+200 ▶▶</button>
+          </div>
+        </div>
+
+        <div class="step-controls">
+          <div class="step-axis-title">MOTOR Y</div>
+          <div class="step-btns">
+            <button class="btn btn-secondary btn-step-y" data-steps="-20" disabled>▼ -20</button>
+            <button class="btn btn-secondary btn-step-y" data-steps="20"  disabled>▲ +20</button>
+            <button class="btn btn-secondary btn-step-y" data-steps="-200" disabled>▼▼ -200</button>
+            <button class="btn btn-secondary btn-step-y" data-steps="200"  disabled>▲▲ +200</button>
+          </div>
+        </div>
+      </div>
+
+      <span style="font-size:11px;color:var(--text-3)">
+        Pines: X = D2 step / D5 dir · Y = D3 step / D6 dir
+      </span>
+    </div>
+
+    <!-- Card: prueba de servomotores para pluma (D11) y selección de color (D12, D13) -->
+    <div class="diag-card">
+      <div class="diag-card-title">📐 Servomotores</div>
+
+      <div class="diag-control-group">
+        <div class="diag-row">
+          <label style="margin-bottom:0">Servo Pluma (D11)</label>
+          <div style="display:flex;gap:4px">
+            <button class="btn btn-secondary btn-servo-preset" data-servo="pen" data-angle="95" disabled style="padding:3px 8px;font-size:11px">Arriba 95°</button>
+            <button class="btn btn-secondary btn-servo-preset" data-servo="pen" data-angle="50" disabled style="padding:3px 8px;font-size:11px">Abajo 50°</button>
+          </div>
+        </div>
+        <div class="diag-slider-wrap">
+          <input type="range" id="servo-pen-slider" min="0" max="180" value="90" disabled />
+          <span class="diag-slider-val" id="servo-pen-val">90°</span>
+        </div>
+      </div>
+
+      <div class="diag-control-group">
+        <div class="diag-row">
+          <label style="margin-bottom:0">Servo Color 1 (D12)</label>
+          <div style="display:flex;gap:4px">
+            <button class="btn btn-secondary btn-servo-preset" data-servo="col1" data-angle="0"  disabled style="padding:3px 8px;font-size:11px">0°</button>
+            <button class="btn btn-secondary btn-servo-preset" data-servo="col1" data-angle="90" disabled style="padding:3px 8px;font-size:11px">90°</button>
+          </div>
+        </div>
+        <div class="diag-slider-wrap">
+          <input type="range" id="servo-col1-slider" min="0" max="180" value="0" disabled />
+          <span class="diag-slider-val" id="servo-col1-val">0°</span>
+        </div>
+      </div>
+
+      <div class="diag-control-group">
+        <div class="diag-row">
+          <label style="margin-bottom:0">Servo Color 2 (D13)</label>
+          <div style="display:flex;gap:4px">
+            <button class="btn btn-secondary btn-servo-preset" data-servo="col2" data-angle="0"  disabled style="padding:3px 8px;font-size:11px">0°</button>
+            <button class="btn btn-secondary btn-servo-preset" data-servo="col2" data-angle="90" disabled style="padding:3px 8px;font-size:11px">90°</button>
+          </div>
+        </div>
+        <div class="diag-slider-wrap">
+          <input type="range" id="servo-col2-slider" min="0" max="180" value="0" disabled />
+          <span class="diag-slider-val" id="servo-col2-val">0°</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Card: pantalla LCD 16×2 — visualización y envío de texto personalizado -->
+    <div class="diag-card">
+      <div class="diag-card-title">📺 Pantalla LCD 16×2</div>
+
+      <div class="virtual-lcd">
+        <div class="lcd-line" id="lcd-l1">PLOTTER DIAGS   </div>
+        <div class="lcd-line" id="lcd-l2">LISTO (115200)  </div>
+      </div>
+
+      <div class="form-row">
+        <label>Texto (máx. 16 car. por línea)</label>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <input type="text" id="lcd-input-l1" placeholder="Línea 1..." maxlength="16" value="TEST DIAGNOSTICO" />
+          <input type="text" id="lcd-input-l2" placeholder="Línea 2..." maxlength="16" value="ARDUINO UNO OK" />
+        </div>
+      </div>
+
+      <button class="btn btn-primary" id="btn-lcd-send" disabled>
+        ✍️ Actualizar pantalla
+      </button>
+    </div>
+
+    <!-- Card: indicadores de botones físicos SI (A0) y NO (A1) con detección en tiempo real -->
+    <div class="diag-card">
+      <div class="diag-card-title">🔘 Botones físicos</div>
+      <p style="font-size:12px;color:var(--text-2)">
+        Pulsa los botones <strong>SI (A0)</strong> y <strong>NO (A1)</strong>. Los indicadores cambian al instante.
+      </p>
+
+      <div class="btn-indicator-container">
+        <div class="btn-indicator" id="indicator-btn-yes">
+          <div class="btn-led"></div>
+          <span class="btn-label">SI · A0</span>
+          <span style="font-size:10px;color:var(--text-3)" id="btn-yes-state">LIBERADO</span>
+        </div>
+        <div class="btn-indicator" id="indicator-btn-no">
+          <div class="btn-led"></div>
+          <span class="btn-label">NO · A1</span>
+          <span style="font-size:10px;color:var(--text-3)" id="btn-no-state">LIBERADO</span>
+        </div>
+      </div>
+
+      <button class="btn btn-secondary" id="btn-buttons-poll" disabled>
+        🔄 Consultar estado
+      </button>
+    </div>
+
+    <!-- Card: pruebas de lectura/escritura en memoria EEPROM (dirección 100) -->
+    <div class="diag-card">
+      <div class="diag-card-title">💾 Memoria EEPROM</div>
+      <p style="font-size:12px;color:var(--text-2)">
+        Escribe un valor pseudoaleatorio en la dirección 100 y verifica la lectura.
+      </p>
+
+      <div class="eeprom-status" id="eeprom-status-box">Listo para probar</div>
+
+      <button class="btn btn-primary" id="btn-eeprom-test" disabled>
+        🧪 Probar lectura / escritura
+      </button>
+    </div>
+
+    <!-- Card: monitor serial con prueba de latencia (PING) e historial de comunicación -->
+    <div class="diag-card">
+      <div class="diag-card-title">📡 Monitor serial / PING</div>
+
+      <div class="diag-row">
+        <button class="btn btn-secondary" id="btn-ping" disabled style="flex:1">
+          ⚡ Medir latencia (PING)
+        </button>
+        <div id="ping-result" style="font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--accent-dark);font-weight:700">
+          -- ms
+        </div>
+      </div>
+
+      <div class="console-panel" style="margin-bottom:0;border:1px solid var(--border)">
+        <div class="console-header" style="padding:8px 12px">
+          <span class="console-title" style="font-size:10px">Historial</span>
+          <button class="btn btn-secondary" id="btn-clear-console" style="padding:2px 8px;font-size:10px">Limpiar</button>
+        </div>
+        <div id="serial-console" style="height:120px;font-size:11px">
+          <div class="console-line system">
+            <span class="console-prefix">●</span>
+            <span class="console-text">Conecta para ver logs.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/serial_handler.js"></script>
+<script src="js/diagnostics.js"></script>
+
+</body>
+</html>

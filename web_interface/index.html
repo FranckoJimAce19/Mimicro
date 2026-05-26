@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlotterDVD Controller</title>
+  <meta name="description" content="Interfaz web para controlar el Plotter DVD con Arduino Uno y CNC Shield v3. Convierte imágenes a G-code (B/N y RGB)." />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="app-wrapper">
+
+  <!-- ══════════════════════════════════════════ HEADER ══════════════════════════════════════════ -->
+  <header class="app-header">
+    <div class="app-logo">
+      <span class="logo-icon">🖊</span>
+      <div>
+        <div class="logo-title">PlotterDVD Controller</div>
+        <div class="logo-sub">Arduino Uno · CNC Shield v3</div>
+      </div>
+    </div>
+
+    <!-- Panel de conexión serial: indicador de estado y botón conectar -->
+    <div class="conn-panel">
+      <a href="diagnostics.html" class="nav-btn">🛠 Diagnósticos</a>
+      <div class="conn-indicator">
+        <span class="dot disconnected" id="conn-dot"></span>
+        <span id="conn-status">Desconectado</span>
+      </div>
+      <button class="btn btn-connect" id="btn-connect">🔌 Conectar</button>
+    </div>
+  </header>
+
+  <!-- ══════════════════════════════════════════ AREA PRINCIPAL ══════════════════════════════════════════ -->
+  <div class="main-grid">
+
+    <!-- Panel izquierdo: imagen + ajustes -->
+    <aside class="panel">
+      <p class="panel-title">Imagen y ajustes</p>
+
+      <!-- Zona de carga -->
+      <div class="drop-zone" id="drop-zone">
+        <input type="file" id="image-input" accept="image/*" style="display:none" />
+        <img id="image-preview" alt="Vista previa" />
+        <div class="drop-label">
+          <span class="icon">🖼</span>
+          <p>Arrastra una imagen<br><span>o haz clic para elegir</span></p>
+        </div>
+      </div>
+
+      <!-- Modo -->
+      <div class="mode-toggle">
+        <input type="radio" name="mode" id="mode-bw" value="bw" checked />
+        <label for="mode-bw">⬛ Blanco / Negro</label>
+        <input type="radio" name="mode" id="mode-rgb" value="rgb" />
+        <label for="mode-rgb">🌈 Color RGB</label>
+      </div>
+
+      <!-- Tamaño -->
+      <div class="form-row form-grid-2">
+        <div>
+          <label>Ancho (mm)</label>
+          <input type="number" id="width-mm" value="25.4" min="5" max="25.4" step="0.5" />
+        </div>
+        <div>
+          <label>Alto (mm)</label>
+          <input type="number" id="height-mm" value="25.4" min="5" max="25.4" step="0.5" />
+        </div>
+      </div>
+
+      <!-- Detalle (px/mm) -->
+      <div class="form-row">
+        <label>Detalle (px/mm) — controla el tamaño del G-code</label>
+        <div class="range-row">
+          <input type="range" id="pixels-per-mm" min="2" max="10" step="1" value="4" />
+          <span class="range-value" id="pixels-per-mm-value">4</span>
+        </div>
+      </div>
+
+      <!-- Umbral -->
+      <div class="form-row">
+        <label>Umbral de oscuridad</label>
+        <div class="range-row">
+          <input type="range" id="threshold" min="30" max="240" value="128" />
+          <span class="range-value" id="threshold-value">128</span>
+        </div>
+      </div>
+
+      <!-- Velocidades -->
+      <div class="form-row form-grid-2">
+        <div>
+          <label>Vel. dibujo (p/s)</label>
+          <input type="number" id="draw-speed" value="400" min="100" max="2000" step="50" />
+        </div>
+        <div>
+          <label>Vel. rápida (p/s)</label>
+          <input type="number" id="fast-speed" value="600" min="100" max="3000" step="50" />
+        </div>
+      </div>
+
+      <button class="btn btn-primary" id="btn-generate" style="margin-top:8px">
+        ⚡ Generar G-code
+      </button>
+
+      <div class="gcode-stats" id="gcode-stats" style="margin-top:14px"></div>
+
+      <!-- Canales (solo RGB) -->
+      <div class="channel-tabs" id="channel-tabs" style="margin-top:12px;"></div>
+
+      <!-- Archivos generados -->
+      <div style="margin-top:14px">
+        <label>Archivos generados</label>
+        <div class="download-area" id="download-area">
+          <p style="color:var(--text-3);font-size:12px;padding:6px 0">
+            Genera el G-code para ver los archivos.
+          </p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Panel derecho: vista previa -->
+    <div class="preview-panel">
+      <div class="panel" style="display:flex;flex-direction:column;gap:12px;height:100%;">
+        <p class="panel-title" style="margin-bottom:0">Vista previa del trazado</p>
+        <div class="preview-canvas-wrap">
+          <!-- Canvas donde se renderiza la vista previa del trazado G-code generado -->
+          <canvas id="preview-canvas" width="600" height="500"></canvas>
+        </div>
+        <p class="preview-hint">Las líneas representan las rutas que dibujará el plotter.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ CONTROL DE IMPRESIÓN ══════════════════════════════════════════ -->
+  <div class="control-panel">
+    <div class="control-header">
+      <p class="panel-title" style="margin-bottom:0">Control de impresión</p>
+      <div class="control-meta">
+        <div class="color-badge">
+          <div class="color-dot" id="color-indicator"></div>
+          <span id="color-name">Sin color</span>
+        </div>
+        <span id="progress-lines">0 / 0 líneas</span>
+      </div>
+    </div>
+
+      <!-- Botones de control de impresión: iniciar, pausar, cancelar, home, fijar cero -->
+      <div class="control-buttons">
+      <button class="btn btn-primary"   id="btn-send"   disabled>▶ Iniciar dibujo</button>
+      <button class="btn btn-secondary" id="btn-pause"  disabled>⏸ Pausar</button>
+      <button class="btn btn-danger"    id="btn-cancel" disabled>⏹ Cancelar</button>
+      <button class="btn btn-secondary" id="btn-home"   disabled>⌂ Home</button>
+      <button class="btn btn-secondary" id="btn-setzero" disabled>📍 Fijar cero</button>
+    </div>
+
+    <div class="progress-section">
+      <div class="progress-labels">
+        <span>Progreso</span>
+        <span class="progress-pct" id="progress-pct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progress-bar"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════ CONSOLA ══════════════════════════════════════════ -->
+  <details class="collapse-card">
+    <summary>📡 Consola serial</summary>
+    <div class="collapse-body" style="padding:0">
+      <div id="serial-console">
+        <div class="console-line system">
+          <span class="console-prefix">●</span>
+          <span class="console-text">Listo. Conecta el Arduino para empezar.</span>
+        </div>
+        <div class="console-line system">
+          <span class="console-prefix">●</span>
+          <span class="console-text">Requiere Google Chrome o Microsoft Edge (Web Serial API).</span>
+        </div>
+      </div>
+      <!-- Fila de entrada de comandos manuales para enviar instrucciones directas al Arduino -->
+      <div class="console-input-row">
+        <input type="text" id="cmd-input" placeholder="Comando manual ($$, $pu=90, $pd=45, $c1=90,0, $cal, $jx1…)" />
+        <button class="btn btn-secondary" id="btn-cmd-send" style="padding:7px 14px">Enviar</button>
+        <button class="btn btn-secondary" id="btn-clear-console" style="padding:7px 12px">Limpiar</button>
+      </div>
+    </div>
+  </details>
+
+  <!-- ══════════════════════════════════════════ CONTROL MANUAL ══════════════════════════════════════════ -->
+  <details class="collapse-card">
+    <summary>🎮 Control manual (motores y servos)</summary>
+    <div class="collapse-body">
+      <div class="manual-grid">
+
+        <!-- Jog motores -->
+        <div class="manual-card">
+          <div class="manual-card-title">Movimiento (mm)</div>
+          <div class="jog-pad">
+            <button class="btn btn-secondary jog-btn" data-axis="y" data-sign="+1" disabled>▲</button>
+            <button class="btn btn-secondary jog-btn" data-axis="x" data-sign="-1" disabled>◀</button>
+            <button class="btn btn-secondary jog-btn" data-axis="x" data-sign="+1" disabled>▶</button>
+            <button class="btn btn-secondary jog-btn" data-axis="y" data-sign="-1" disabled>▼</button>
+          </div>
+          <div class="form-row">
+            <label>Paso (mm)</label>
+            <input type="number" id="jog-step" value="1" min="0.05" max="25" step="0.1" />
+          </div>
+          <div class="form-row form-grid-2">
+            <div>
+              <label>Ir a X (mm)</label>
+              <input type="number" id="goto-x" value="0" min="0" max="25.4" step="0.1" />
+            </div>
+            <div>
+              <label>Ir a Y (mm)</label>
+              <input type="number" id="goto-y" value="0" min="0" max="25.4" step="0.1" />
+            </div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-secondary" id="btn-goto" style="flex:1" disabled>⤳ Ir a (X,Y)</button>
+            <button class="btn btn-secondary" id="btn-setzero-manual" style="flex:1" disabled>📍 Fijar 0</button>
+          </div>
+        </div>
+
+        <!-- Servos -->
+        <div class="manual-card">
+          <div class="manual-card-title">Servos (0–180°)</div>
+
+          <div class="form-row">
+            <label>Pluma <span class="range-value" id="servo-pen-val">95°</span></label>
+            <input type="range" id="servo-pen" min="0" max="180" value="95" disabled />
+            <div style="display:flex;gap:6px;margin-top:6px">
+              <button class="btn btn-secondary" id="btn-save-pen-up"   style="flex:1" disabled>💾 como Arriba</button>
+              <button class="btn btn-secondary" id="btn-save-pen-down" style="flex:1" disabled>💾 como Abajo</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label>Color 1 <span class="range-value" id="servo-c1-val">0°</span></label>
+            <input type="range" id="servo-c1" min="0" max="180" value="0" disabled />
+          </div>
+
+          <div class="form-row">
+            <label>Color 2 <span class="range-value" id="servo-c2-val">0°</span></label>
+            <input type="range" id="servo-c2" min="0" max="180" value="0" disabled />
+          </div>
+
+          <div class="form-row">
+            <label>Guardar ángulos actuales como color…</label>
+            <div style="display:flex;gap:4px">
+              <button class="btn btn-secondary save-color-btn" data-idx="0" style="flex:1" disabled>T0</button>
+              <button class="btn btn-secondary save-color-btn" data-idx="1" style="flex:1" disabled>T1</button>
+              <button class="btn btn-secondary save-color-btn" data-idx="2" style="flex:1" disabled>T2</button>
+              <button class="btn btn-secondary save-color-btn" data-idx="3" style="flex:1" disabled>T3</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </details>
+
+  <!-- ══════════════════════════════════════════ CALIBRACIÓN (compacto) ══════════════════════════════════════════ -->
+  <details class="collapse-card">
+    <summary>📐 Calibración de ejes (pasos/mm)</summary>
+    <div class="collapse-body">
+      <div class="cal-grid">
+
+        <div class="cal-step">
+          <div class="cal-step-title">1 · Valores actuales</div>
+          <button class="btn btn-secondary" id="btn-cal-read" style="width:100%;margin-bottom:10px" disabled>
+            🔍 Leer ($$)
+          </button>
+          <div class="cal-value"><span>Pasos/mm X:</span><span id="val-cal-x">--</span></div>
+          <div class="cal-value"><span>Pasos/mm Y:</span><span id="val-cal-y">--</span></div>
+        </div>
+
+        <div class="cal-step">
+          <div class="cal-step-title">2 · Línea de prueba</div>
+          <div class="form-row">
+            <label>Largo deseado (mm)</label>
+            <input type="number" id="cal-draw-length" value="15" min="5" max="25" step="1" />
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-secondary" id="btn-cal-test-x" style="flex:1" disabled>Línea X</button>
+            <button class="btn btn-secondary" id="btn-cal-test-y" style="flex:1" disabled>Línea Y</button>
+          </div>
+        </div>
+
+        <div class="cal-step">
+          <div class="cal-step-title">3 · Ajustar y guardar</div>
+          <div class="form-row">
+            <label>Medida real (mm)</label>
+            <input type="number" id="cal-real-length" placeholder="Ej. 14.5" min="1" max="50" step="0.1" />
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-primary" id="btn-cal-apply-x" style="flex:1;padding:8px;font-size:12px" disabled>💾 X</button>
+            <button class="btn btn-primary" id="btn-cal-apply-y" style="flex:1;padding:8px;font-size:12px" disabled>💾 Y</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </details>
+
+  <!-- ══════════════════════════════════════════ REFERENCIA ══════════════════════════════════════════ -->
+  <details class="collapse-card">
+    <summary>📖 Referencia rápida de comandos</summary>
+    <div class="collapse-body">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px">
+        <div>
+          <p style="font-size:11px;color:var(--text-3);margin-bottom:6px;text-transform:uppercase;letter-spacing:.6px">Movimiento</p>
+          <table style="width:100%;font-size:12px;border-collapse:collapse">
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">G0 X## Y##</td><td style="color:var(--text-2)">Viaje rápido</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">G1 X## Y## F##</td><td style="color:var(--text-2)">Dibujar a velocidad F</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">G28</td><td style="color:var(--text-2)">Ir al origen</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">G92 X0 Y0</td><td style="color:var(--text-2)">Fijar origen</td></tr>
+          </table>
+        </div>
+        <div>
+          <p style="font-size:11px;color:var(--text-3);margin-bottom:6px;text-transform:uppercase;letter-spacing:.6px">Pluma y color</p>
+          <table style="width:100%;font-size:12px;border-collapse:collapse">
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">M3 / M5</td><td style="color:var(--text-2)">Bajar / subir pluma</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">T0..T3</td><td style="color:var(--text-2)">Color 0–3</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">M0</td><td style="color:var(--text-2)">Pausa (botón SI continúa)</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">M2</td><td style="color:var(--text-2)">Fin de programa</td></tr>
+          </table>
+        </div>
+        <div>
+          <p style="font-size:11px;color:var(--text-3);margin-bottom:6px;text-transform:uppercase;letter-spacing:.6px">Configuración / calibración</p>
+          <table style="width:100%;font-size:12px;border-collapse:collapse">
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">$$</td><td style="color:var(--text-2)">Ver config actual</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">$x=80 / $y=80</td><td style="color:var(--text-2)">Pasos/mm</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">$cal</td><td style="color:var(--text-2)">Jog físico con botones</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">$jx1 / $jy-0.5</td><td style="color:var(--text-2)">Jog incremental (mm)</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">$setzero</td><td style="color:var(--text-2)">Fijar posición actual = 0,0</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">$pu=NN / $pd=NN</td><td style="color:var(--text-2)">Ángulo pluma arriba / abajo (0-180)</td></tr>
+            <tr><td style="color:var(--accent-dark);font-family:'JetBrains Mono',monospace;padding:3px 8px 3px 0">$c0=A,B …$c3=A,B</td><td style="color:var(--text-2)">Ángulos servo color (0-180,0-180)</td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+  </details>
+
+</div><!-- /app-wrapper -->
+
+<!-- Modal de recuperación -->
+<div class="modal-overlay" id="resume-modal">
+  <div class="modal">
+    <div class="modal-icon">⚡</div>
+    <h3>Dibujo interrumpido</h3>
+    <p>
+      El Arduino detectó un dibujo guardado.<br>
+      ¿Continuar desde la línea&nbsp;
+      <span class="modal-line" id="resume-line-num">0</span>?
+    </p>
+    <div class="modal-btns">
+      <button class="btn btn-primary"    id="btn-resume-yes">✓ Sí, continuar</button>
+      <button class="btn btn-secondary"  id="btn-resume-no">✗ Empezar de nuevo</button>
+    </div>
+  </div>
+</div>
+
+<!-- Notificación temporal (toast) para mensajes de éxito, advertencia o error -->
+<div class="toast" id="toast"></div>
+
+<script src="js/gcode_generator.js"></script>
+<script src="js/serial_handler.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>
